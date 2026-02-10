@@ -49,6 +49,8 @@ export interface ProvisionResponse {
   deviceId: string; // 分配的设备 ID
   ipAddress?: string; // 设备 IP
   error?: string;
+  /** WiFi 连接失败时的可能原因列表，供前端展示 */
+  reasons?: string[];
 }
 
 // ==================== IPC-03: hw.device.list ====================
@@ -103,9 +105,9 @@ export interface StatusResponse {
 
 // ==================== IPC-05: hw.device.event ====================
 
-/** 设备事件推送（IPC-05） */
+/** 设备事件推送（IPC-05，扩展支持设备注册/移除/配网进度事件） */
 export interface DeviceEvent {
-  type: 'discovered' | 'online' | 'offline' | 'disconnected' | 'module_found';
+  type: 'discovered' | 'online' | 'offline' | 'disconnected' | 'module_found' | 'registered' | 'removed' | 'provision_progress';
   deviceId?: string;
   port?: string;
   data: Record<string, any>;
@@ -437,4 +439,108 @@ export interface InstallResultResponse {
   driversInstalled: string[];
   errors?: string[];
   rebootRequired: boolean;
+}
+
+// ==================== 新增：hw.device.register ====================
+
+/** 设备注册请求 — 将发现的 ESP32 设备写入 SQLite devices 表 */
+export interface DeviceRegisterRequest {
+  /** 串口路径，如 COM15 或 /dev/ttyUSB0 */
+  port: string;
+  /** 芯片型号，如 ESP32-S3 */
+  chipModel: string;
+  /** 固件版本号（可选，未烧录 HW-OS 时为空） */
+  firmwareVersion?: string;
+  /** USB 桥接芯片描述，如 Espressif Native USB */
+  bridgeDesc?: string;
+}
+
+/** 设备注册响应 */
+export interface DeviceRegisterResponse {
+  /** 是否注册成功 */
+  success: boolean;
+  /** 注册成功时返回分配的设备 UUID */
+  deviceId?: string;
+  /** 注册失败时的错误信息 */
+  error?: string;
+}
+
+// ==================== 新增：hw.device.remove ====================
+
+/** 设备移除请求 — 从 SQLite devices 表中物理删除设备记录 */
+export interface DeviceRemoveRequest {
+  /** 要移除的设备 ID（UUID） */
+  deviceId: string;
+}
+
+/** 设备移除响应 */
+export interface DeviceRemoveResponse {
+  /** 是否移除成功 */
+  success: boolean;
+  /** 移除失败时的错误信息 */
+  error?: string;
+}
+
+// ==================== 新增：hw.serial.open ====================
+
+/** 串口打开请求 — 用于串口监视器建立连接 */
+export interface SerialOpenRequest {
+  /** 串口路径，如 COM15 或 /dev/ttyUSB0 */
+  port: string;
+  /** 波特率，如 115200 */
+  baudRate: number;
+}
+
+/** 串口打开响应 */
+export interface SerialOpenResponse {
+  /** 是否打开成功 */
+  success: boolean;
+  /** 打开失败时的错误信息 */
+  error?: string;
+}
+
+// ==================== 新增：hw.serial.write ====================
+
+/** 串口写入请求 — 向已打开的串口发送数据 */
+export interface SerialWriteRequest {
+  /** 串口路径 */
+  port: string;
+  /** 要发送的文本数据（UTF-8） */
+  data: string;
+}
+
+/** 串口写入响应 */
+export interface SerialWriteResponse {
+  /** 是否写入成功 */
+  success: boolean;
+  /** 写入失败时的错误信息 */
+  error?: string;
+}
+
+// ==================== 新增：hw.serial.close ====================
+
+/** 串口关闭请求 — 关闭串口监视器连接 */
+export interface SerialCloseRequest {
+  /** 串口路径 */
+  port: string;
+}
+
+/** 串口关闭响应 */
+export interface SerialCloseResponse {
+  /** 是否关闭成功 */
+  success: boolean;
+  /** 关闭失败时的错误信息 */
+  error?: string;
+}
+
+// ==================== 新增：hw.serial.data ====================
+
+/** 串口数据事件 — 通过 IPC Emitter 推送到渲染进程的实时串口数据 */
+export interface SerialDataEvent {
+  /** 串口路径 */
+  port: string;
+  /** 接收到的文本数据（UTF-8） */
+  data: string;
+  /** 数据接收时间戳（Unix ms） */
+  timestamp: number;
 }

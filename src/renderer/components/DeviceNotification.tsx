@@ -72,6 +72,21 @@ const EVENT_CONFIG: Record<DeviceEvent['type'], NotificationConfig> = {
     title: '发现传感器模块',
     icon: '\u{1F4E1}', // satellite antenna
   },
+  registered: {
+    type: 'success',
+    title: '设备已注册',
+    icon: '\u{2705}', // checkmark
+  },
+  removed: {
+    type: 'warning',
+    title: '设备已移除',
+    icon: '\u{1F5D1}', // wastebasket
+  },
+  provision_progress: {
+    type: 'info',
+    title: '配网进度',
+    icon: '\u{1F504}', // arrows counterclockwise
+  },
 };
 
 // ==================== Helpers ====================

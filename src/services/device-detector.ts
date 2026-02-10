@@ -32,6 +32,7 @@ import { serviceRegistry } from './types';
 import type { IService } from './types';
 
 import type { SerialBridge, PortInfo, Disposable } from './serial-bridge';
+import { serialLockManager } from './serial-lock-manager';
 
 // ---------------------------------------------------------------------------
 // Exported Interfaces
@@ -298,13 +299,13 @@ export class DeviceDetector implements IService {
         continue;
       }
 
-      // 新设备：执行固件检测
-      const identity = await this.identify(port);
+      // 新设备：仅通过 VID/PID 识别芯片型号，不打开串口
+      // 固件检测由用户手动触发（添加设备或配网时）
       const device: DetectedDevice = {
         port,
-        chipModel: identity?.chipModel ?? fingerprint.chip,
-        hasFirmware: identity?.firmwareVersion != null,
-        firmwareVersion: identity?.firmwareVersion,
+        chipModel: fingerprint.chip,
+        hasFirmware: false,
+        firmwareVersion: undefined,
       };
 
       detectedDevices.push(device);
@@ -431,6 +432,20 @@ export class DeviceDetector implements IService {
       return null;
     }
 
+    // 检查串口是否已被其他模块（如串口监视器）锁定
+    if (serialLockManager.isLocked(portPath)) {
+      const lockInfo = serialLockManager.getLockInfo(portPath);
+      console.log(`${LOG_PREFIX} Port ${portPath} is locked by "${lockInfo?.owner}" (${lockInfo?.purpose}), skipping firmware detection`);
+      return null;
+    }
+
+    // 尝试获取串口锁
+    const acquired = serialLockManager.acquire(portPath, 'device-detector', '固件版本检测');
+    if (!acquired) {
+      console.log(`${LOG_PREFIX} Failed to acquire lock on ${portPath}, skipping firmware detection`);
+      return null;
+    }
+
     try {
       // 打开串口
       await this.serialBridge.open(portPath, { baudRate: 115200 });
@@ -463,6 +478,9 @@ export class DeviceDetector implements IService {
       console.log(`${LOG_PREFIX} Firmware detection failed on ${portPath} (device may need flashing):`, error instanceof Error ? error.message : error);
       return null;
     } finally {
+      // 释放串口锁
+      serialLockManager.release(portPath, 'device-detector');
+
       // 确保串口被关闭
       try {
         await this.serialBridge?.close(portPath);

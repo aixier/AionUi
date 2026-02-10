@@ -15,16 +15,19 @@
  * - IPC-02 hw.device.provision — 通过串口发送 WiFi 凭证，完成设备配网
  * - IPC-03 hw.device.list     — 从数据库查询已注册设备列表
  * - IPC-04 hw.device.status   — 获取设备实时状态（内存/CPU/温度/模块等）
+ * - hw.device.register        — 将发现的设备写入数据库（注册）
+ * - hw.device.remove          — 从数据库中物理删除设备记录（移除）
  *
  * Emitter 通道（事件推送）：
  * - IPC-05 hw.device.event    — 转发 DeviceDetector 的设备发现/丢失事件到渲染进程
  */
 
 import { ipcBridge } from '../../common';
-import type { DetectResponse, ProvisionResponse, DeviceListResponse, StatusResponse, DeviceEvent } from '../../common/hwTypes';
+import type { DetectResponse, ProvisionResponse, DeviceListResponse, StatusResponse, DeviceEvent, DeviceRegisterRequest, DeviceRegisterResponse, DeviceRemoveRequest, DeviceRemoveResponse } from '../../common/hwTypes';
 import { serviceRegistry } from '../../services/types';
 import type { DeviceDetector, DetectedDevice } from '../../services/device-detector';
 import type { SerialBridge, Disposable } from '../../services/serial-bridge';
+import { SerialError, SerialErrorCode } from '../../services/serial-bridge';
 
 import { getDatabase } from '../database';
 import type { IDeviceRow, ISensorModuleRow } from '../database/types';
@@ -69,8 +72,8 @@ let deviceLostSub: Disposable | null = null;
 /**
  * 初始化设备管理 IPC 桥接
  *
- * 注册 5 个 IPC 通道的处理函数：
- * - detect / provision / list / status (Provider 模式)
+ * 注册 7 个 IPC 通道的处理函数：
+ * - detect / provision / list / status / register / remove (Provider 模式)
  * - event (Emitter 模式，由 DeviceDetector 事件驱动)
  *
  * 必须在 ServiceRegistry 初始化完成后调用，以确保
@@ -109,6 +112,9 @@ export function initHwDeviceBridge(): void {
   ipcBridge.hwDevice.provision.provider(async (req): Promise<ProvisionResponse> => {
     console.log(`${LOG_PREFIX} provision called for port=${req.port}, ssid=${req.ssid}`);
 
+    /** WiFi 连接失败时提供给用户的可能原因列表 */
+    const WIFI_FAILURE_REASONS = ['WiFi 名称或密码错误', '信号太弱', '不支持 5GHz 频段'];
+
     let serialBridge: SerialBridge | null = null;
 
     try {
@@ -141,16 +147,35 @@ export function initHwDeviceBridge(): void {
         try {
           const parsed = JSON.parse(match[0]);
           if (parsed.ok) {
+            // 配网成功后更新 devices 表
+            try {
+              const db = getDatabase();
+              const now = Date.now();
+              (db as any).db.prepare(`UPDATE devices SET status = 'online', ip_address = ?, updated_at = ? WHERE serial_port = ?`).run(parsed.ip ?? null, now, req.port);
+            } catch (dbError) {
+              console.error(`${LOG_PREFIX} Failed to update device status after provision:`, dbError);
+            }
+
+            // emit online 事件通知渲染进程
+            ipcBridge.hwDevice.event.emit({
+              type: 'online',
+              port: req.port,
+              data: { ipAddress: parsed.ip, deviceId: parsed.device_id },
+              timestamp: Date.now(),
+            });
+
             return {
               success: true,
               deviceId: parsed.device_id ?? '',
               ipAddress: parsed.ip ?? undefined,
             };
           } else {
+            // 设备返回 ok:false — WiFi 连接失败，附带可能原因列表（需求 9.3）
             return {
               success: false,
               deviceId: '',
-              error: parsed.error ?? 'Device reported failure',
+              error: parsed.error ?? 'WiFi 连接失败',
+              reasons: WIFI_FAILURE_REASONS,
             };
           }
         } catch (parseError) {
@@ -158,24 +183,73 @@ export function initHwDeviceBridge(): void {
           return {
             success: false,
             deviceId: '',
-            error: `Failed to parse device response: ${responseText}`,
+            error: `无法解析设备响应: ${responseText.substring(0, 200)}`,
           };
         }
       }
 
-      // 无法解析的响应
+      // 无法解析的响应 — 也视为 WiFi 连接失败场景
       return {
         success: false,
         deviceId: '',
-        error: `Unexpected device response: ${responseText.substring(0, 200)}`,
+        error: `WiFi 连接失败，设备返回了无法识别的响应`,
+        reasons: WIFI_FAILURE_REASONS,
       };
     } catch (error) {
+      // -----------------------------------------------------------------------
+      // 细分错误类型，返回用户可理解的错误信息（需求 9.3, 9.5）
+      // -----------------------------------------------------------------------
+      if (error instanceof SerialError) {
+        switch (error.code) {
+          case SerialErrorCode.SERIAL_READ_TIMEOUT:
+            // 配网超时 — 设备无响应
+            console.error(`${LOG_PREFIX} provision timeout on port=${req.port}`);
+            return {
+              success: false,
+              deviceId: '',
+              error: '配网超时，设备无响应',
+            };
+
+          case SerialErrorCode.SERIAL_DEVICE_DISCONNECTED:
+          case SerialErrorCode.SERIAL_PORT_NOT_FOUND:
+            // 配网过程中设备断开 USB 连接
+            console.error(`${LOG_PREFIX} device disconnected during provision on port=${req.port}`);
+            return {
+              success: false,
+              deviceId: '',
+              error: '配网过程中设备断开连接',
+            };
+
+          case SerialErrorCode.SERIAL_PORT_BUSY:
+            // 串口被其他程序占用
+            console.error(`${LOG_PREFIX} port busy during provision: ${req.port}`);
+            return {
+              success: false,
+              deviceId: '',
+              error: `${req.port} 被其他程序占用，请关闭占用串口的程序后重试`,
+            };
+
+          case SerialErrorCode.SERIAL_WRITE_FAILED:
+            // 串口写入失败 — 可能是设备断开
+            console.error(`${LOG_PREFIX} serial write failed during provision on port=${req.port}`);
+            return {
+              success: false,
+              deviceId: '',
+              error: '配网过程中设备断开连接',
+            };
+
+          default:
+            break;
+        }
+      }
+
+      // 其他未知错误
       const message = error instanceof Error ? error.message : String(error);
       console.error(`${LOG_PREFIX} provision failed:`, message);
       return {
         success: false,
         deviceId: '',
-        error: `Provision failed: ${message}`,
+        error: `配网失败: ${message}`,
       };
     } finally {
       // 确保串口被关闭
@@ -320,6 +394,125 @@ export function initHwDeviceBridge(): void {
   });
 
   // -------------------------------------------------------------------------
+  // hw.device.register — 设备注册（写入数据库）
+  // -------------------------------------------------------------------------
+  ipcBridge.hwDevice.register.provider(async (req: DeviceRegisterRequest): Promise<DeviceRegisterResponse> => {
+    console.log(`${LOG_PREFIX} register called for port=${req.port}, chipModel=${req.chipModel}`);
+
+    /**
+     * 尝试将设备信息写入 devices 表的内部函数。
+     * 如果已存在相同 serial_port 的记录则更新，否则插入新记录。
+     *
+     * @returns { success, deviceId } 或抛出异常
+     */
+    const attemptRegister = (): { deviceId: string } => {
+      const db = getDatabase();
+      const now = Date.now();
+
+      // 查询 devices 表是否已存在相同 serial_port 的记录
+      const existing = (db as any).db.prepare('SELECT id FROM devices WHERE serial_port = ?').get(req.port) as { id: string } | undefined;
+
+      if (existing) {
+        // 已存在：更新 name、model、firmware_version、status、updated_at
+        (db as any).db
+          .prepare(
+            `UPDATE devices
+           SET name = ?, model = ?, firmware_version = ?, status = 'discovered', updated_at = ?
+           WHERE serial_port = ?`
+          )
+          .run(`${req.chipModel} (${req.port})`, req.chipModel, req.firmwareVersion ?? null, now, req.port);
+
+        return { deviceId: existing.id };
+      }
+
+      // 不存在：插入新记录
+      const deviceId = crypto.randomUUID();
+      (db as any).db
+        .prepare(
+          `INSERT INTO devices (id, name, model, status, serial_port, firmware_version, connection_type, created_at, updated_at)
+         VALUES (?, ?, ?, 'discovered', ?, ?, 'usb_serial', ?, ?)`
+        )
+        .run(deviceId, `${req.chipModel} (${req.port})`, req.chipModel, req.port, req.firmwareVersion ?? null, now, now);
+
+      return { deviceId };
+    };
+
+    try {
+      let result: { deviceId: string };
+
+      try {
+        // 首次尝试写入
+        result = attemptRegister();
+      } catch (firstError) {
+        // 写入失败，自动重试一次（需求 2.7 / 9.4）
+        console.warn(`${LOG_PREFIX} register first attempt failed, retrying...`, firstError);
+        try {
+          result = attemptRegister();
+        } catch (retryError) {
+          console.error(`${LOG_PREFIX} register retry also failed:`, retryError);
+          const message = retryError instanceof Error ? retryError.message : String(retryError);
+          return { success: false, error: `设备注册失败，请重试: ${message}` };
+        }
+      }
+
+      // 注册成功，emit registered 事件通知渲染进程刷新设备列表
+      const event: DeviceEvent = {
+        type: 'registered',
+        deviceId: result.deviceId,
+        port: req.port,
+        data: {
+          chipModel: req.chipModel,
+          firmwareVersion: req.firmwareVersion,
+        },
+        timestamp: Date.now(),
+      };
+      ipcBridge.hwDevice.event.emit(event);
+
+      console.log(`${LOG_PREFIX} device registered: id=${result.deviceId}, port=${req.port}`);
+      return { success: true, deviceId: result.deviceId };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`${LOG_PREFIX} register failed:`, message);
+      return { success: false, error: `设备注册失败: ${message}` };
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // hw.device.remove — 设备移除（从数据库物理删除）
+  // -------------------------------------------------------------------------
+  ipcBridge.hwDevice.remove.provider(async (req: DeviceRemoveRequest): Promise<DeviceRemoveResponse> => {
+    console.log(`${LOG_PREFIX} remove called for deviceId=${req.deviceId}`);
+
+    try {
+      const db = getDatabase();
+
+      // 物理删除 devices 表中 id = req.deviceId 的记录
+      // sensor_modules 表有 ON DELETE CASCADE 外键约束，关联数据会自动清理
+      const result = (db as any).db.prepare('DELETE FROM devices WHERE id = ?').run(req.deviceId);
+
+      if (result.changes === 0) {
+        console.warn(`${LOG_PREFIX} remove: device not found, id=${req.deviceId}`);
+      }
+
+      // 删除成功（或设备不存在），emit removed 事件通知渲染进程刷新设备列表
+      const event: DeviceEvent = {
+        type: 'removed',
+        deviceId: req.deviceId,
+        data: {},
+        timestamp: Date.now(),
+      };
+      ipcBridge.hwDevice.event.emit(event);
+
+      console.log(`${LOG_PREFIX} device removed: id=${req.deviceId}`);
+      return { success: true };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`${LOG_PREFIX} remove failed:`, message);
+      return { success: false, error: `设备移除失败: ${message}` };
+    }
+  });
+
+  // -------------------------------------------------------------------------
   // IPC-05: hw.device.event — 转发 DeviceDetector 事件到渲染进程
   // -------------------------------------------------------------------------
   setupDeviceEventForwarding();
@@ -333,8 +526,10 @@ export function initHwDeviceBridge(): void {
  * 订阅 DeviceDetector 的设备发现/丢失事件，转发为 IPC-05 DeviceEvent 推送到渲染进程。
  *
  * 映射关系：
- * - DeviceDetector.onDeviceFound → DeviceEvent { type: 'discovered' }
- * - DeviceDetector.onDeviceLost  → DeviceEvent { type: 'disconnected' }
+ * - DeviceDetector.onDeviceFound:
+ *   - 已注册设备（DB 中存在 serial_port）→ 静默恢复状态（online/discovered）+ emit 对应事件
+ *   - 新设备 → DeviceEvent { type: 'discovered' }（触发前端通知）
+ * - DeviceDetector.onDeviceLost → UPDATE devices SET status='offline' + DeviceEvent { type: 'disconnected' }
  */
 function setupDeviceEventForwarding(): void {
   // 清理之前的订阅（支持热重载场景）
@@ -353,12 +548,49 @@ function setupDeviceEventForwarding(): void {
     try {
       detector = serviceRegistry.get<DeviceDetector>('device-detector');
     } catch {
-      console.warn('[HwDeviceBridge] device-detector not yet registered, deferring event forwarding');
+      console.warn('[HwDeviceBridge] device-detector not yet registered, retrying in 3s...');
+      setTimeout(() => setupDeviceEventForwarding(), 3000);
       return;
     }
 
-    // 设备发现事件 → 'discovered' 类型
+    // 设备发现事件 → 已注册设备静默恢复状态 / 新设备发送 'discovered' 通知
     deviceFoundSub = detector.onDeviceFound((device) => {
+      // 检查是否为已注册设备的重新连接（通过 serial_port 匹配）
+      try {
+        const db = getDatabase();
+        const existingDevice = (db as any).db.prepare('SELECT id, status, ip_address FROM devices WHERE serial_port = ?').get(device.port.path) as { id: string; status: string; ip_address: string | null } | undefined;
+
+        if (existingDevice) {
+          // 已注册设备重新连接：根据是否有 ip_address 恢复为 online 或 discovered
+          const newStatus = existingDevice.ip_address ? 'online' : 'discovered';
+          const now = Date.now();
+          (db as any).db.prepare('UPDATE devices SET status = ?, updated_at = ? WHERE id = ?').run(newStatus, now, existingDevice.id);
+
+          // 发送状态恢复事件（不触发前端新设备发现通知）
+          const recoveryEvent: DeviceEvent = {
+            type: newStatus === 'online' ? 'online' : 'discovered',
+            deviceId: existingDevice.id,
+            port: device.port.path,
+            data: {
+              vendorId: device.port.vendorId,
+              productId: device.port.productId,
+              chipModel: device.chipModel,
+              hasFirmware: device.hasFirmware,
+              firmwareVersion: device.firmwareVersion,
+            },
+            timestamp: Date.now(),
+          };
+
+          console.log(`${LOG_PREFIX} registered device reconnected: id=${existingDevice.id}, port=${device.port.path}, status=${newStatus}`);
+          ipcBridge.hwDevice.event.emit(recoveryEvent);
+          return; // 不发送新设备发现通知
+        }
+      } catch (dbError) {
+        console.error(`${LOG_PREFIX} DB check failed during device found handling:`, dbError);
+        // 数据库查询失败时回退到默认行为（当作新设备处理）
+      }
+
+      // 未注册设备：发送 discovered 事件（触发前端新设备发现通知）
       const event: DeviceEvent = {
         type: 'discovered',
         port: device.port.path,
@@ -376,8 +608,17 @@ function setupDeviceEventForwarding(): void {
       ipcBridge.hwDevice.event.emit(event);
     });
 
-    // 设备丢失事件 → 'disconnected' 类型
+    // 设备丢失事件 → 更新数据库状态为 offline + 发送 'disconnected' 事件
     deviceLostSub = detector.onDeviceLost((portPath) => {
+      // 更新数据库中对应设备的状态为 offline
+      try {
+        const db = getDatabase();
+        const now = Date.now();
+        (db as any).db.prepare('UPDATE devices SET status = ?, updated_at = ? WHERE serial_port = ?').run('offline', now, portPath);
+      } catch (dbError) {
+        console.error(`${LOG_PREFIX} Failed to update device status on disconnect:`, dbError);
+      }
+
       const event: DeviceEvent = {
         type: 'disconnected',
         port: portPath,

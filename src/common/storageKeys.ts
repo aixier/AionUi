@@ -31,6 +31,9 @@ export const STORAGE_KEYS = {
 
   /** Language preference / 语言偏好 */
   LANGUAGE: 'aionui_language',
+
+  /** Serial command history / 串口命令历史记录 */
+  HW_SERIAL_COMMAND_HISTORY: 'hw-serial-command-history',
 } as const;
 
 export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS];

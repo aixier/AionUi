@@ -492,9 +492,30 @@ const migration_v9: IMigration = {
 };
 
 /**
+ * Migration v9 -> v10: Add unique index on devices.serial_port
+ * 为 serial_port 添加唯一索引，优化按串口路径查询和防止重复注册
+ */
+const migration_v10: IMigration = {
+  version: 10,
+  name: 'Add device serial_port index',
+  up: (db) => {
+    // 为 serial_port 添加唯一索引（仅对非 NULL 值生效），优化按串口路径查询和去重
+    db.exec(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_devices_serial_port
+        ON devices(serial_port) WHERE serial_port IS NOT NULL;
+    `);
+    console.log('[Migration v10] Added unique index on devices.serial_port');
+  },
+  down: (db) => {
+    db.exec(`DROP INDEX IF EXISTS idx_devices_serial_port;`);
+    console.log('[Migration v10] Rolled back: Removed serial_port index');
+  },
+};
+
+/**
  * All migrations in order
  */
-export const ALL_MIGRATIONS: IMigration[] = [migration_v1, migration_v2, migration_v3, migration_v4, migration_v5, migration_v6, migration_v7, migration_v8, migration_v9];
+export const ALL_MIGRATIONS: IMigration[] = [migration_v1, migration_v2, migration_v3, migration_v4, migration_v5, migration_v6, migration_v7, migration_v8, migration_v9, migration_v10];
 
 /**
  * Get migrations needed to upgrade from one version to another

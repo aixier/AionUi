@@ -432,15 +432,38 @@ import type {
   AlertEvent,
   DriverStatusResponse,
   InstallResultResponse,
+  // 设备注册/移除（新增）
+  DeviceRegisterRequest,
+  DeviceRegisterResponse,
+  DeviceRemoveRequest,
+  DeviceRemoveResponse,
+  // 串口监视器（新增）
+  SerialOpenRequest,
+  SerialOpenResponse,
+  SerialWriteRequest,
+  SerialWriteResponse,
+  SerialCloseRequest,
+  SerialCloseResponse,
+  SerialDataEvent,
 } from './hwTypes';
 
-// 设备管理（IPC-01 ~ IPC-05）
+// 设备管理（IPC-01 ~ IPC-05 + 新增 register/remove）
 export const hwDevice = {
   detect: bridge.buildProvider<DetectResponse, void>('hw.device.detect'), // 扫描所有串口检测设备
   provision: bridge.buildProvider<ProvisionResponse, ProvisionRequest>('hw.device.provision'), // 设备配网
   list: bridge.buildProvider<DeviceListResponse, void>('hw.device.list'), // 获取已注册设备列表
   status: bridge.buildProvider<StatusResponse, StatusRequest>('hw.device.status'), // 获取设备实时状态
   event: bridge.buildEmitter<DeviceEvent>('hw.device.event'), // 设备事件推送（上线/离线/发现）
+  register: bridge.buildProvider<DeviceRegisterResponse, DeviceRegisterRequest>('hw.device.register'), // 设备注册（写入 DB）
+  remove: bridge.buildProvider<DeviceRemoveResponse, DeviceRemoveRequest>('hw.device.remove'), // 设备移除（从 DB 删除）
+};
+
+// 串口监视器（新增）
+export const hwSerial = {
+  open: bridge.buildProvider<SerialOpenResponse, SerialOpenRequest>('hw.serial.open'), // 打开串口连接
+  close: bridge.buildProvider<SerialCloseResponse, SerialCloseRequest>('hw.serial.close'), // 关闭串口连接
+  write: bridge.buildProvider<SerialWriteResponse, SerialWriteRequest>('hw.serial.write'), // 向串口写入数据
+  data: bridge.buildEmitter<SerialDataEvent>('hw.serial.data'), // 串口数据事件流（实时推送）
 };
 
 // 固件管理（IPC-06 ~ IPC-07）

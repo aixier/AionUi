@@ -35,6 +35,7 @@ import { initHwSmartHomeBridge } from './hwSmartHomeBridge';
 import { initHwSolutionBridge } from './hwSolutionBridge';
 import { initHwAlertBridge } from './hwAlertBridge';
 import { initHwDriverBridge } from './hwDriverBridge';
+import { initHwSerialBridge } from './hwSerialBridge';
 
 /**
  * 初始化所有IPC桥接模块
@@ -71,6 +72,7 @@ export function initAllBridges(): void {
   initHwSolutionBridge();
   initHwAlertBridge();
   initHwDriverBridge();
+  initHwSerialBridge();
 }
 
 /**
@@ -87,6 +89,6 @@ export async function initializeAcpDetector(): Promise<void> {
 // 导出初始化函数供单独使用
 export { initAcpConversationBridge, initApplicationBridge, initChannelBridge, initAuthBridge, initCodexConversationBridge, initConversationBridge, initDatabaseBridge, initDialogBridge, initDocumentBridge, initFsBridge, initGeminiBridge, initGeminiConversationBridge, initMcpBridge, initModelBridge, initPreviewHistoryBridge, initShellBridge, initUpdateBridge, initWebuiBridge, initWindowControlsBridge };
 // 导出 HW Studio Bridge 初始化函数
-export { initHwDeviceBridge, initHwFirmwareBridge, initHwSensorBridge, initHwNotifyBridge, initHwSmartHomeBridge, initHwSolutionBridge, initHwAlertBridge, initHwDriverBridge };
+export { initHwDeviceBridge, initHwFirmwareBridge, initHwSensorBridge, initHwNotifyBridge, initHwSmartHomeBridge, initHwSolutionBridge, initHwAlertBridge, initHwDriverBridge, initHwSerialBridge };
 // 导出窗口控制相关工具函数
 export { registerWindowMaximizeListeners } from './windowControlsBridge';
