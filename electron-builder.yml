@@ -75,6 +75,21 @@ files:
 extraResources:
   - from: public
     to: .
+  # HW Studio: esptool for firmware flashing
+  - from: resources/esptool
+    to: esptool
+    filter:
+      - "**/*"
+  # HW Studio: USB-UART driver installers (Windows only)
+  - from: resources/drivers
+    to: drivers
+    filter:
+      - "**/*"
+  # HW Studio: firmware binary files
+  - from: resources/firmware
+    to: firmware
+    filter:
+      - "**/*"
 
 win:
   target:

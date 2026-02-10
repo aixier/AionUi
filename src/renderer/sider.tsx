@@ -2,6 +2,7 @@ import { ArrowCircleLeft, Plus, SettingTwo } from '@icon-park/react';
 import React, { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
+import HwNavigationMenu from './components/HwNavigationMenu';
 import WorkspaceGroupedHistory from './pages/conversation/WorkspaceGroupedHistory';
 import SettingsSider from './pages/settings/SettingsSider';
 import { iconColors } from './theme/colors';
@@ -71,6 +72,8 @@ const Sider: React.FC<SiderProps> = ({ onSessionClick, collapsed = false }) => {
               </div>
             </Tooltip>
             <WorkspaceGroupedHistory collapsed={collapsed} onSessionClick={onSessionClick}></WorkspaceGroupedHistory>
+            {/* HW Studio hardware navigation */}
+            <HwNavigationMenu collapsed={collapsed} />
           </div>
         )}
       </div>

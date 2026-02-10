@@ -156,3 +156,8 @@ specs/**/work-*
 .spec-cache/
 .tmp/
 my-video
+
+# HW Studio: bundled binaries (download via CI or manually, not committed to git)
+resources/esptool/
+resources/drivers/
+resources/firmware/*.bin

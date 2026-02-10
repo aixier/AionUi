@@ -283,9 +283,218 @@ const migration_v8: IMigration = {
 };
 
 /**
+ * @module HW Studio - Database Migration v9
+ * @mda CIM: UC-01~UC-08 → PIM: DM-01/DM-02/DM-03/DM-06/DM-13/DM-15 → PSM: DB-01~DB-08 → CODE: 本文件
+ */
+
+/**
+ * Migration v8 -> v9: HW Studio tables
+ * 创建硬件开发助手所有新增表（DB-01 ~ DB-08）
+ */
+const migration_v9: IMigration = {
+  version: 9,
+  name: 'Add HW Studio tables',
+  up: (db) => {
+    // DB-01: devices（基座设备 - DM-01 BaseDevice）
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS devices (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        model TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'discovered'
+          CHECK(status IN ('discovered','online','offline')),
+        ip_address TEXT,
+        serial_port TEXT,
+        firmware_version TEXT,
+        connection_type TEXT
+          CHECK(connection_type IN ('usb_serial','wifi_http')),
+        active_solution_id TEXT REFERENCES solutions(id),
+        free_memory INTEGER,
+        cpu_freq INTEGER,
+        uptime INTEGER,
+        last_seen_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_devices_status ON devices(status);
+    `);
+
+    // DB-02: sensor_modules（传感器模块 - DM-02 SensorModule）
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS sensor_modules (
+        id TEXT PRIMARY KEY,
+        device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+        mac_address TEXT NOT NULL UNIQUE,
+        type TEXT NOT NULL,
+        name TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'discovered'
+          CHECK(status IN ('discovered','registered','online','offline')),
+        battery INTEGER,
+        last_seen_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_modules_device ON sensor_modules(device_id);
+      CREATE INDEX IF NOT EXISTS idx_modules_status ON sensor_modules(status);
+    `);
+
+    // DB-03: sensor_data（传感器数据 - DM-03 SensorData）
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS sensor_data (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        device_id TEXT NOT NULL REFERENCES devices(id),
+        module_id TEXT REFERENCES sensor_modules(id),
+        readings TEXT NOT NULL,
+        quality TEXT DEFAULT 'normal'
+          CHECK(quality IN ('normal','abnormal','expired')),
+        timestamp INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_sdata_device_time ON sensor_data(device_id, timestamp);
+      CREATE INDEX IF NOT EXISTS idx_sdata_module ON sensor_data(module_id);
+      CREATE INDEX IF NOT EXISTS idx_sdata_timestamp ON sensor_data(timestamp);
+    `);
+
+    // DB-04: solutions（方案 - DM-06 Solution）
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS solutions (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT,
+        device_id TEXT NOT NULL REFERENCES devices(id),
+        config TEXT NOT NULL,
+        script TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'draft'
+          CHECK(status IN ('draft','pushed','running')),
+        created_by TEXT DEFAULT 'ai'
+          CHECK(created_by IN ('ai','manual')),
+        version INTEGER DEFAULT 1,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_solutions_device ON solutions(device_id);
+      CREATE INDEX IF NOT EXISTS idx_solutions_status ON solutions(status);
+    `);
+
+    // DB-05: notification_channels（通知渠道 - DM-13 NotificationChannel）
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS notification_channels (
+        id TEXT PRIMARY KEY,
+        type TEXT NOT NULL UNIQUE
+          CHECK(type IN ('desktop','telegram','serverchan','bark','email','webhook')),
+        name TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'not_configured'
+          CHECK(status IN ('not_configured','configured','test_passed')),
+        credentials TEXT,
+        enabled INTEGER NOT NULL DEFAULT 0,
+        last_test_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+    `);
+
+    // DB-06: notification_logs（通知日志）
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS notification_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        channel_id TEXT NOT NULL REFERENCES notification_channels(id),
+        channel_type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        level TEXT NOT NULL CHECK(level IN ('info','warning','critical')),
+        source TEXT,
+        status TEXT NOT NULL CHECK(status IN ('sent','failed')),
+        error_message TEXT,
+        latency INTEGER,
+        created_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_nlog_channel ON notification_logs(channel_id);
+      CREATE INDEX IF NOT EXISTS idx_nlog_created ON notification_logs(created_at);
+      CREATE INDEX IF NOT EXISTS idx_nlog_level ON notification_logs(level);
+    `);
+
+    // DB-07: smart_devices（智能设备 - DM-15 SmartDevice）
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS smart_devices (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        protocol TEXT NOT NULL
+          CHECK(protocol IN ('miio','mqtt','homeassistant','ssdp')),
+        status TEXT NOT NULL DEFAULT 'discovered'
+          CHECK(status IN ('discovered','registered','online','offline')),
+        address TEXT NOT NULL,
+        port INTEGER,
+        model TEXT,
+        token TEXT,
+        capabilities TEXT,
+        raw_discovery TEXT,
+        discovered_at INTEGER NOT NULL,
+        last_seen_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_smart_status ON smart_devices(status);
+      CREATE INDEX IF NOT EXISTS idx_smart_protocol ON smart_devices(protocol);
+    `);
+
+    // DB-08: alert_history（告警历史）
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS alert_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        device_id TEXT NOT NULL REFERENCES devices(id),
+        rule_id TEXT,
+        condition TEXT NOT NULL,
+        trigger_value REAL,
+        actions TEXT NOT NULL,
+        results TEXT,
+        created_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_alert_device ON alert_history(device_id);
+      CREATE INDEX IF NOT EXISTS idx_alert_created ON alert_history(created_at);
+    `);
+
+    // Insert default notification channels (desktop enabled, others disabled)
+    const now = Date.now();
+    const insertChannel = db.prepare(`
+      INSERT INTO notification_channels (id, type, name, status, enabled, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    insertChannel.run(crypto.randomUUID(), 'desktop', '桌面通知', 'test_passed', 1, now, now);
+    insertChannel.run(crypto.randomUUID(), 'telegram', 'Telegram', 'not_configured', 0, now, now);
+    insertChannel.run(crypto.randomUUID(), 'serverchan', '微信(Server酱)', 'not_configured', 0, now, now);
+    insertChannel.run(crypto.randomUUID(), 'bark', 'Bark(iOS)', 'not_configured', 0, now, now);
+    insertChannel.run(crypto.randomUUID(), 'email', '邮件', 'not_configured', 0, now, now);
+    insertChannel.run(crypto.randomUUID(), 'webhook', 'Webhook', 'not_configured', 0, now, now);
+
+    console.log('[Migration v9] Added HW Studio tables (DB-01 ~ DB-08) with default notification channels');
+  },
+  down: (db) => {
+    // Drop tables in reverse dependency order
+    db.exec(`
+      DROP TABLE IF EXISTS alert_history;
+      DROP TABLE IF EXISTS smart_devices;
+      DROP TABLE IF EXISTS notification_logs;
+      DROP TABLE IF EXISTS notification_channels;
+      DROP TABLE IF EXISTS solutions;
+      DROP TABLE IF EXISTS sensor_data;
+      DROP TABLE IF EXISTS sensor_modules;
+      DROP TABLE IF EXISTS devices;
+    `);
+    console.log('[Migration v9] Rolled back: Removed all HW Studio tables');
+  },
+};
+
+/**
  * All migrations in order
  */
-export const ALL_MIGRATIONS: IMigration[] = [migration_v1, migration_v2, migration_v3, migration_v4, migration_v5, migration_v6, migration_v7, migration_v8];
+export const ALL_MIGRATIONS: IMigration[] = [migration_v1, migration_v2, migration_v3, migration_v4, migration_v5, migration_v6, migration_v7, migration_v8, migration_v9];
 
 /**
  * Get migrations needed to upgrade from one version to another

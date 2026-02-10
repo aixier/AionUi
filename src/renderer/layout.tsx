@@ -8,12 +8,17 @@ import { ipcBridge } from '@/common';
 import { ConfigStorage } from '@/common/storage';
 import PwaPullToRefresh from '@/renderer/components/PwaPullToRefresh';
 import Titlebar from '@/renderer/components/Titlebar';
+import DeviceNotification from '@/renderer/components/DeviceNotification';
 import { Layout as ArcoLayout } from '@arco-design/web-react';
 import { MenuFold, MenuUnfold } from '@icon-park/react';
 import classNames from 'classnames';
 import React, { useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { LayoutContext } from './context/LayoutContext';
+import { DeviceProvider } from './context/DeviceContext';
+import { SensorDataProvider } from './context/SensorDataContext';
+import { SmartHomeProvider } from './context/SmartHomeContext';
+import { NotifyProvider } from './context/NotifyContext';
 import { useDirectorySelection } from './hooks/useDirectorySelection';
 import { useMultiAgentDetection } from './hooks/useMultiAgentDetection';
 import { processCustomCss } from './utils/customCssProcessor';
@@ -171,96 +176,109 @@ const Layout: React.FC<{
   }, [collapsed]);
   return (
     <LayoutContext.Provider value={{ isMobile, siderCollapsed: collapsed, setSiderCollapsed: setCollapsed }}>
-      <div className='app-shell flex flex-col size-full min-h-0'>
-        <Titlebar workspaceAvailable={workspaceAvailable} />
-        {/* 移动端左侧边栏蒙板 / Mobile left sider backdrop */}
-        {isMobile && !collapsed && <div className='fixed inset-0 bg-black/30 z-90' onClick={() => setCollapsed(true)} aria-hidden='true' />}
+      {/* HW Studio context providers - 提供设备、传感器、智能家居、通知全局状态 */}
+      {/* @mda CIM: UC-01~UC-12 -> PIM: AS-01~AS-12 -> PSM: EA-01 布局 -> CODE: layout.tsx */}
+      <DeviceProvider>
+        <SensorDataProvider>
+          <SmartHomeProvider>
+            <NotifyProvider>
+              <div className='app-shell flex flex-col size-full min-h-0'>
+                <Titlebar workspaceAvailable={workspaceAvailable} />
+                {/* 移动端左侧边栏蒙板 / Mobile left sider backdrop */}
+                {isMobile && !collapsed && <div className='fixed inset-0 bg-black/30 z-90' onClick={() => setCollapsed(true)} aria-hidden='true' />}
 
-        <ArcoLayout className={'size-full layout flex-1 min-h-0'}>
-          <ArcoLayout.Sider
-            collapsedWidth={isMobile ? 0 : 64}
-            collapsed={collapsed}
-            width={DEFAULT_SIDER_WIDTH}
-            className={classNames('!bg-2 layout-sider', {
-              collapsed: collapsed,
-            })}
-            style={
-              isMobile
-                ? {
-                    position: 'fixed',
-                    left: 0,
-                    zIndex: 100,
-                    transform: collapsed ? 'translateX(-100%)' : 'translateX(0)',
-                    transition: 'none',
-                    pointerEvents: collapsed ? 'none' : 'auto',
-                  }
-                : undefined
-            }
-          >
-            <ArcoLayout.Header
-              className={classNames('flex items-center justify-start py-10px px-16px pl-20px gap-12px layout-sider-header', {
-                'cursor-pointer group ': collapsed,
-              })}
-            >
-              <div
-                className={classNames('bg-black shrink-0 size-40px relative rd-0.5rem', {
-                  '!size-24px': collapsed,
-                })}
-                onClick={onClick}
-              >
-                <svg
-                  className={classNames('w-5.5 h-5.5 absolute inset-0 m-auto', {
-                    ' scale-140': !collapsed,
-                  })}
-                  viewBox='0 0 80 80'
-                  fill='none'
-                >
-                  <path key='logo-path-1' d='M40 20 Q38 22 25 40 Q23 42 26 42 L30 42 Q32 40 40 30 Q48 40 50 42 L54 42 Q57 42 55 40 Q42 22 40 20' fill='white'></path>
-                  <circle key='logo-circle' cx='40' cy='46' r='3' fill='white'></circle>
-                  <path key='logo-path-2' d='M18 50 Q40 70 62 50' stroke='white' strokeWidth='3.5' fill='none' strokeLinecap='round'></path>
-                </svg>
+                <ArcoLayout className={'size-full layout flex-1 min-h-0'}>
+                  <ArcoLayout.Sider
+                    collapsedWidth={isMobile ? 0 : 64}
+                    collapsed={collapsed}
+                    width={DEFAULT_SIDER_WIDTH}
+                    className={classNames('!bg-2 layout-sider', {
+                      collapsed: collapsed,
+                    })}
+                    style={
+                      isMobile
+                        ? {
+                            position: 'fixed',
+                            left: 0,
+                            zIndex: 100,
+                            transform: collapsed ? 'translateX(-100%)' : 'translateX(0)',
+                            transition: 'none',
+                            pointerEvents: collapsed ? 'none' : 'auto',
+                          }
+                        : undefined
+                    }
+                  >
+                    <ArcoLayout.Header
+                      className={classNames('flex items-center justify-start py-10px px-16px pl-20px gap-12px layout-sider-header', {
+                        'cursor-pointer group ': collapsed,
+                      })}
+                    >
+                      <div
+                        className={classNames('bg-black shrink-0 size-40px relative rd-0.5rem', {
+                          '!size-24px': collapsed,
+                        })}
+                        onClick={onClick}
+                      >
+                        <svg
+                          className={classNames('w-5.5 h-5.5 absolute inset-0 m-auto', {
+                            ' scale-140': !collapsed,
+                          })}
+                          viewBox='0 0 80 80'
+                          fill='none'
+                        >
+                          <path key='logo-path-1' d='M40 20 Q38 22 25 40 Q23 42 26 42 L30 42 Q32 40 40 30 Q48 40 50 42 L54 42 Q57 42 55 40 Q42 22 40 20' fill='white'></path>
+                          <circle key='logo-circle' cx='40' cy='46' r='3' fill='white'></circle>
+                          <path key='logo-path-2' d='M18 50 Q40 70 62 50' stroke='white' strokeWidth='3.5' fill='none' strokeLinecap='round'></path>
+                        </svg>
+                      </div>
+                      <div className=' flex-1 text-20px collapsed-hidden font-bold'>AionUi</div>
+                      {isMobile && !collapsed && (
+                        <button type='button' className='app-titlebar__button' onClick={() => setCollapsed(true)} aria-label='Collapse sidebar'>
+                          {collapsed ? <MenuUnfold theme='outline' size='18' fill='currentColor' /> : <MenuFold theme='outline' size='18' fill='currentColor' />}
+                        </button>
+                      )}
+                      {/* 侧栏折叠改由标题栏统一控制 / Sidebar folding handled by Titlebar toggle */}
+                    </ArcoLayout.Header>
+                    <ArcoLayout.Content className={classNames('p-8px layout-sider-content', !isMobile && 'h-[calc(100%-72px-16px)]')}>
+                      {React.isValidElement(sider)
+                        ? React.cloneElement(sider, {
+                            onSessionClick: () => {
+                              if (isMobile) setCollapsed(true);
+                            },
+                            collapsed,
+                          } as any)
+                        : sider}
+                    </ArcoLayout.Content>
+                  </ArcoLayout.Sider>
+
+                  <ArcoLayout.Content
+                    className={'bg-1 layout-content flex flex-col min-h-0'}
+                    onClick={() => {
+                      if (isMobile && !collapsed) setCollapsed(true);
+                    }}
+                    style={
+                      isMobile
+                        ? {
+                            width: '100vw',
+                          }
+                        : undefined
+                    }
+                  >
+                    <Outlet />
+                    {multiAgentContextHolder}
+                    {directorySelectionContextHolder}
+                    <PwaPullToRefresh />
+                    <UpdateModal />
+                  </ArcoLayout.Content>
+                </ArcoLayout>
+
+                {/* HW Studio 全局设备事件 Toast 通知 (RC-10) */}
+                <DeviceNotification />
               </div>
-              <div className=' flex-1 text-20px collapsed-hidden font-bold'>AionUi</div>
-              {isMobile && !collapsed && (
-                <button type='button' className='app-titlebar__button' onClick={() => setCollapsed(true)} aria-label='Collapse sidebar'>
-                  {collapsed ? <MenuUnfold theme='outline' size='18' fill='currentColor' /> : <MenuFold theme='outline' size='18' fill='currentColor' />}
-                </button>
-              )}
-              {/* 侧栏折叠改由标题栏统一控制 / Sidebar folding handled by Titlebar toggle */}
-            </ArcoLayout.Header>
-            <ArcoLayout.Content className={classNames('p-8px layout-sider-content', !isMobile && 'h-[calc(100%-72px-16px)]')}>
-              {React.isValidElement(sider)
-                ? React.cloneElement(sider, {
-                    onSessionClick: () => {
-                      if (isMobile) setCollapsed(true);
-                    },
-                    collapsed,
-                  } as any)
-                : sider}
-            </ArcoLayout.Content>
-          </ArcoLayout.Sider>
-
-          <ArcoLayout.Content
-            className={'bg-1 layout-content flex flex-col min-h-0'}
-            onClick={() => {
-              if (isMobile && !collapsed) setCollapsed(true);
-            }}
-            style={
-              isMobile
-                ? {
-                    width: '100vw',
-                  }
-                : undefined
-            }
-          >
-            <Outlet />
-            {multiAgentContextHolder}
-            {directorySelectionContextHolder}
-            <PwaPullToRefresh />
-            <UpdateModal />
-          </ArcoLayout.Content>
-        </ArcoLayout>
-      </div>
+            </NotifyProvider>
+          </SmartHomeProvider>
+        </SensorDataProvider>
+      </DeviceProvider>
     </LayoutContext.Provider>
   );
 };

@@ -382,3 +382,113 @@ export const channel = {
   pluginStatusChanged: bridge.buildEmitter<{ pluginId: string; status: IChannelPluginStatus }>('channel.plugin-status-changed'),
   userAuthorized: bridge.buildEmitter<IChannelUser>('channel.user-authorized'),
 };
+
+// ==================== HW Studio API ====================
+//
+// @module HW Studio - IPC Channel Definitions
+// @mda CIM: UC-01~UC-12 -> PIM: DS-01~DS-10 -> PSM: IPC-01~IPC-26 -> CODE: ipcBridge.ts
+//
+// HW Studio 新增通道统一使用 `hw.` 前缀，格式: hw.{domain}.{action}
+// Provider 模式 = 请求-响应，Emitter 模式 = 事件推送
+
+import type {
+  DetectResponse,
+  ProvisionRequest,
+  ProvisionResponse,
+  DeviceListResponse,
+  StatusRequest,
+  StatusResponse,
+  DeviceEvent,
+  FlashRequest,
+  FlashResponse,
+  FlashProgress,
+  SubscribeRequest,
+  SubscribeResponse,
+  SensorDataPush,
+  HistoryRequest,
+  HistoryResponse,
+  NotifyListResponse,
+  ConfigureRequest,
+  ConfigureResponse,
+  TestRequest,
+  TestResponse,
+  ToggleRequest,
+  ScanRequest,
+  ScanResponse,
+  SmartDeviceListResponse,
+  RegisterRequest,
+  RegisterResponse,
+  ControlRequest,
+  ControlResponse,
+  SmartHomeEvent,
+  SolutionListRequest,
+  SolutionListResponse,
+  PushRequest,
+  PushResponse,
+  ScriptRequest,
+  ScriptResponse,
+  AlertHistoryRequest,
+  AlertHistoryResponse,
+  AlertEvent,
+  DriverStatusResponse,
+  InstallResultResponse,
+} from './hwTypes';
+
+// 设备管理（IPC-01 ~ IPC-05）
+export const hwDevice = {
+  detect: bridge.buildProvider<DetectResponse, void>('hw.device.detect'), // 扫描所有串口检测设备
+  provision: bridge.buildProvider<ProvisionResponse, ProvisionRequest>('hw.device.provision'), // 设备配网
+  list: bridge.buildProvider<DeviceListResponse, void>('hw.device.list'), // 获取已注册设备列表
+  status: bridge.buildProvider<StatusResponse, StatusRequest>('hw.device.status'), // 获取设备实时状态
+  event: bridge.buildEmitter<DeviceEvent>('hw.device.event'), // 设备事件推送（上线/离线/发现）
+};
+
+// 固件管理（IPC-06 ~ IPC-07）
+export const hwFirmware = {
+  flash: bridge.buildProvider<FlashResponse, FlashRequest>('hw.firmware.flash'), // 固件烧录
+  progress: bridge.buildEmitter<FlashProgress>('hw.firmware.progress'), // 烧录进度推送
+};
+
+// 传感器数据（IPC-08 ~ IPC-10）
+export const hwSensor = {
+  subscribe: bridge.buildProvider<SubscribeResponse, SubscribeRequest>('hw.sensor.subscribe'), // 订阅传感器数据
+  unsubscribe: bridge.buildProvider<void, string>('hw.sensor.unsubscribe'), // 取消订阅
+  data: bridge.buildEmitter<SensorDataPush>('hw.sensor.data'), // 传感器数据推送
+  history: bridge.buildProvider<HistoryResponse, HistoryRequest>('hw.sensor.history'), // 传感器历史数据查询
+};
+
+// 通知管理（IPC-11 ~ IPC-14）
+export const hwNotify = {
+  list: bridge.buildProvider<NotifyListResponse, void>('hw.notify.list'), // 获取通知渠道列表
+  configure: bridge.buildProvider<ConfigureResponse, ConfigureRequest>('hw.notify.configure'), // 配置通知渠道
+  test: bridge.buildProvider<TestResponse, TestRequest>('hw.notify.test'), // 测试通知渠道
+  toggle: bridge.buildProvider<void, ToggleRequest>('hw.notify.toggle'), // 启用/禁用通知渠道
+};
+
+// 智能家居（IPC-15 ~ IPC-19）
+export const hwSmartHome = {
+  scan: bridge.buildProvider<ScanResponse, ScanRequest>('hw.smarthome.scan'), // 扫描智能设备
+  list: bridge.buildProvider<SmartDeviceListResponse, void>('hw.smarthome.list'), // 获取已注册智能设备列表
+  register: bridge.buildProvider<RegisterResponse, RegisterRequest>('hw.smarthome.register'), // 注册智能设备
+  control: bridge.buildProvider<ControlResponse, ControlRequest>('hw.smarthome.control'), // 控制智能设备
+  event: bridge.buildEmitter<SmartHomeEvent>('hw.smarthome.event'), // 智能家居事件推送
+};
+
+// 方案管理（IPC-20 ~ IPC-22）
+export const hwSolution = {
+  list: bridge.buildProvider<SolutionListResponse, SolutionListRequest>('hw.solution.list'), // 获取方案列表
+  push: bridge.buildProvider<PushResponse, PushRequest>('hw.solution.push'), // 推送方案到设备
+  getScript: bridge.buildProvider<ScriptResponse, ScriptRequest>('hw.solution.get-script'), // 获取方案脚本内容
+};
+
+// 告警（IPC-25 ~ IPC-26）
+export const hwAlert = {
+  history: bridge.buildProvider<AlertHistoryResponse, AlertHistoryRequest>('hw.alert.history'), // 查询告警历史
+  event: bridge.buildEmitter<AlertEvent>('hw.alert.event'), // 告警事件推送
+};
+
+// 驱动（IPC-23 ~ IPC-24）
+export const hwDriver = {
+  check: bridge.buildProvider<DriverStatusResponse, void>('hw.driver.check'), // 检查驱动安装状态
+  install: bridge.buildProvider<InstallResultResponse, void>('hw.driver.install'), // 安装串口驱动
+};

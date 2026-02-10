@@ -16,6 +16,7 @@ import initStorage from './initStorage';
 import './initBridge';
 import './i18n'; // Initialize i18n for main process
 import { getChannelManager } from '@/channels';
+import { initHwServices } from '@/services';
 
 export const initializeProcess = async () => {
   await initStorage();
@@ -26,5 +27,13 @@ export const initializeProcess = async () => {
   } catch (error) {
     console.error('[Process] Failed to initialize ChannelManager:', error);
     // Don't fail app startup if channel fails to initialize
+  }
+
+  // HW Studio: Initialize hardware services (serial, device detection, firmware, etc.)
+  try {
+    await initHwServices();
+  } catch (error) {
+    console.error('[Process] Failed to initialize HW services:', error);
+    // Don't fail app startup if HW services fail to initialize
   }
 };

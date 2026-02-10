@@ -104,6 +104,149 @@ export interface IConfigRow {
 
 /**
  * ======================
+ * HW Studio 行类型定义
+ * ======================
+ */
+
+/**
+ * @module HW Studio - Database Row Types
+ * @mda CIM: UC-01~UC-08 → PIM: DM-01/DM-02/DM-03/DM-06/DM-13/DM-15 → PSM: DB-01~DB-08 → CODE: 本文件
+ */
+
+/**
+ * DB-01: Device row (基座设备 - DM-01 BaseDevice)
+ */
+export interface IDeviceRow {
+  id: string;
+  name: string;
+  model: string;
+  status: 'discovered' | 'online' | 'offline';
+  ip_address?: string | null;
+  serial_port?: string | null;
+  firmware_version?: string | null;
+  connection_type?: 'usb_serial' | 'wifi_http' | null;
+  active_solution_id?: string | null;
+  free_memory?: number | null;
+  cpu_freq?: number | null;
+  uptime?: number | null;
+  last_seen_at?: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+/**
+ * DB-02: Sensor module row (传感器模块 - DM-02 SensorModule)
+ */
+export interface ISensorModuleRow {
+  id: string;
+  device_id: string;
+  mac_address: string;
+  type: string;
+  name: string;
+  status: 'discovered' | 'registered' | 'online' | 'offline';
+  battery?: number | null;
+  last_seen_at?: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+/**
+ * DB-03: Sensor data row (传感器数据 - DM-03 SensorData)
+ */
+export interface ISensorDataRow {
+  id: number;
+  device_id: string;
+  module_id?: string | null;
+  readings: string; // JSON: {"temperature":25.5,"humidity":60}
+  quality: 'normal' | 'abnormal' | 'expired';
+  timestamp: number;
+}
+
+/**
+ * DB-04: Solution row (方案 - DM-06 Solution)
+ */
+export interface ISolutionRow {
+  id: string;
+  name: string;
+  description?: string | null;
+  device_id: string;
+  config: string; // JSON: config.json content
+  script: string; // Python source: user_script.py
+  status: 'draft' | 'pushed' | 'running';
+  created_by: 'ai' | 'manual';
+  version: number;
+  created_at: number;
+  updated_at: number;
+}
+
+/**
+ * DB-05: Notification channel row (通知渠道 - DM-13 NotificationChannel)
+ */
+export interface INotificationChannelRow {
+  id: string;
+  type: 'desktop' | 'telegram' | 'serverchan' | 'bark' | 'email' | 'webhook';
+  name: string;
+  status: 'not_configured' | 'configured' | 'test_passed';
+  credentials?: string | null; // JSON: encrypted credentials (Token/Key)
+  enabled: number; // 0=disabled, 1=enabled
+  last_test_at?: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+/**
+ * DB-06: Notification log row (通知日志)
+ */
+export interface INotificationLogRow {
+  id: number;
+  channel_id: string;
+  channel_type: string;
+  title: string;
+  body: string;
+  level: 'info' | 'warning' | 'critical';
+  source?: string | null;
+  status: 'sent' | 'failed';
+  error_message?: string | null;
+  latency?: number | null;
+  created_at: number;
+}
+
+/**
+ * DB-07: Smart device row (智能设备 - DM-15 SmartDevice)
+ */
+export interface ISmartDeviceRow {
+  id: string;
+  name: string;
+  protocol: 'miio' | 'mqtt' | 'homeassistant' | 'ssdp';
+  status: 'discovered' | 'registered' | 'online' | 'offline';
+  address: string;
+  port?: number | null;
+  model?: string | null;
+  token?: string | null; // Encrypted communication token
+  capabilities?: string | null; // JSON: capability list
+  raw_discovery?: string | null; // JSON: raw discovery data
+  discovered_at: number;
+  last_seen_at?: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+/**
+ * DB-08: Alert history row (告警历史)
+ */
+export interface IAlertHistoryRow {
+  id: number;
+  device_id: string;
+  rule_id?: string | null;
+  condition: string;
+  trigger_value?: number | null;
+  actions: string; // JSON: executed action list
+  results?: string | null; // JSON: execution results
+  created_at: number;
+}
+
+/**
+ * ======================
  * 类型转换函数
  * ======================
  */
